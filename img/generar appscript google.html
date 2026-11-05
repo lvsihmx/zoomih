@@ -55,6 +55,12 @@ button{border:0;border-radius:8px;padding:10px 14px;font-weight:bold;cursor:poin
 <input id="buttonText" value="Enviar información">
 </div>
 </div>
+<label>Texto adicional (opcional)</label>
+<textarea id="generalText" rows="3" placeholder="Texto informativo que aparecerá debajo del título"></textarea>
+<label>Imagen adicional (opcional)</label>
+<input id="generalImageFile" type="file" accept="image/*">
+<input id="generalImageData" type="hidden">
+<div class="small">Puedes agregar texto, imagen o ambos al encabezado del formulario.</div>
 
 <label>Tipo de formulario</label>
 <select id="mode">
@@ -207,7 +213,7 @@ const esc=s=>String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>
 function addField(data){
   const box=$("fields");
   if(box.children.length>=30){alert("Máximo 30 campos.");return;}
-  data=data||{label:"",type:"text",required:false,options:""};
+  data=data||{label:"",type:"text",required:false,options:"",extraText:"",extraImage:""};
   const r=document.createElement("div");
   r.className="field-row";
   r.innerHTML=`
@@ -224,11 +230,21 @@ function addField(data){
       </select></div>
     </div>
     <label><input class="req" type="checkbox" style="width:auto"> Campo obligatorio</label>
-    <div class="optionsBox" style="display:none"><label>Opciones de la lista</label><input class="options" placeholder="Opción 1, Opción 2, Opción 3"></div>`;
+    <div class="optionsBox" style="display:none"><label>Opciones de la lista</label><input class="options" placeholder="Opción 1, Opción 2, Opción 3"></div>
+    <label>Texto adicional para este campo (opcional)</label><textarea class="extraText" rows="2" placeholder="Instrucciones o descripción"></textarea>
+    <label>Imagen para este campo (opcional)</label><input class="extraImageFile" type="file" accept="image/*"><input class="extraImageData" type="hidden">`;
   box.appendChild(r);
   r.querySelector(".type").value=data.type;
   r.querySelector(".req").checked=!!data.required;
   r.querySelector(".options").value=data.options||"";
+  r.querySelector(".extraText").value=data.extraText||"";
+  r.querySelector(".extraImageData").value=data.extraImage||"";
+  r.querySelector(".extraImageFile").onchange=async()=>{
+    const f=r.querySelector(".extraImageFile").files[0];
+    if(!f){r.querySelector(".extraImageData").value="";updatePreview();return;}
+    r.querySelector(".extraImageData").value=await fileToDataURL(f);
+    updatePreview();
+  };
   r.querySelector(".del").onclick=()=>{r.remove();renumber();refreshEmailFields();updatePreview()};
   r.querySelectorAll("input,select").forEach(e=>e.addEventListener("input",()=>{refreshEmailFields();updatePreview()}));
   r.querySelector(".type").onchange=()=>{r.querySelector(".optionsBox").style.display=r.querySelector(".type").value==="select"?"block":"none";refreshEmailFields();updatePreview()};
@@ -241,7 +257,9 @@ function getFields(){
     label:r.querySelector(".label").value.trim(),
     type:r.querySelector(".type").value,
     required:r.querySelector(".req").checked,
-    options:r.querySelector(".options").value.trim()
+    options:r.querySelector(".options").value.trim(),
+    extraText:r.querySelector(".extraText").value.trim(),
+    extraImage:r.querySelector(".extraImageData").value
   }));
 }
 function addFileType(data){
@@ -307,6 +325,7 @@ async function collect(){
     title:$("title").value.trim()||"Registro de información",
     buttonText:$("buttonText").value.trim()||"Enviar información",
     mode:$("mode").value,design:$("design").value,logoUrl:$("logoData").value.trim(),
+    generalText:$("generalText").value.trim(),generalImage:$("generalImageData").value,
     scriptUrl:$("scriptUrl").value.trim(),hosting:$("hosting").value,sheetUrl:$("sheetUrl").value.trim(),
     sheetName:$("sheetName").value.trim()||"Respuestas",folderUrl:$("folderUrl").value.trim(),
     folderName:$("folderName").value.trim(),schoolFolders:$("schoolFolders").checked,
@@ -359,6 +378,12 @@ async function combineUploadsAsImage(files){
     x.strokeStyle="#bbb";x.strokeRect(20,y+20,width-40,pageH-40);
   });
   return await new Promise(resolve=>c.toBlob(resolve,"image/jpeg",0.88));
+}
+async function fileToDataURL(f){
+  if(!f)return "";
+  return await new Promise((resolve,reject)=>{
+    const r=new FileReader();r.onload=()=>resolve(String(r.result||""));r.onerror=reject;r.readAsDataURL(f);
+  });
 }
 async function readLogo(){
   const f=$("logoFile").files[0];
@@ -473,6 +498,8 @@ function makeIndex(c){
   if(c.design==="steps"&&c.logoUrl)L.push("<div class='top'><img src='"+c.logoUrl+"' alt='Logo'></div>");
   if(c.design!=="steps"&&c.logoUrl)L.push("<div class='top'><img src='"+c.logoUrl+"' style='max-width:45%;max-height:80px' alt='Logo'></div>");
   L.push("<div class='card'><h1>"+esc(c.title)+"</h1>");
+  if(c.generalImage)L.push("<div class='general-image' style='text-align:center;margin:12px 0'><img src='"+c.generalImage+"' alt='' style='max-width:100%;height:auto;border-radius:10px'></div>");
+  if(c.generalText)L.push("<div class='general-text' style='white-space:pre-wrap;margin:12px 0'>"+esc(c.generalText)+"</div>");
   if(c.mode==="files"){
     L.push("<div class='step'>📂 Paso 1: Sube tus archivos</div>");
     c.files.forEach((f,i)=>{
@@ -482,14 +509,16 @@ function makeIndex(c){
       if(f.formats.includes("word"))acc.push(".doc,.docx");
       if(f.formats.includes("excel"))acc.push(".xls,.xlsx");
       if(f.formats.includes("other"))acc.push("*/*");
-      L.push("<div class='file'><label>"+esc(f.label)+" *</label><input class='upload' data-i='"+i+"' data-max='"+f.count+"' type='file' required accept='"+acc.join(",")+"'"+(f.count>1?" multiple":"")+"><div class='thumbs' id='thumbs"+i+"' style='display:flex;flex-wrap:wrap;gap:10px;margin-top:10px'></div><div class='small' id='info"+i+"'>Ningún archivo seleccionado.</div>");
-      if(f.formats.includes("image"))L.push("<label>📷 Tomar fotografía</label><input class='camera' data-i='"+i+"' type='file' accept='image/*' capture='environment'><div class='thumbs' id='cameraThumbs"+i+"' style='display:flex;flex-wrap:wrap;gap:10px;margin-top:10px'></div>");
+      L.push("<div class='file'><label>"+esc(f.label)+" *</label><input class='upload' data-i='"+i+"' data-max='"+f.count+"' type='file' required accept='"+acc.join(",")+"' multiple><button type='button' class='addMore' data-target='upload"+i+"'>＋ Agregar más archivos</button><div class='thumbs' id='thumbs"+i+"' style='display:flex;flex-wrap:wrap;gap:10px;margin-top:10px'></div><div class='small' id='info"+i+"'>Ningún archivo seleccionado.</div>");
+      if(f.formats.includes("image"))L.push("<label>📷 Tomar fotografía</label><input class='camera' data-i='"+i+"' data-max='"+f.count+"' type='file' accept='image/*' capture='environment'><button type='button' class='addMore' data-target='camera"+i+"'>＋ Agregar más imágenes</button><div class='thumbs' id='cameraThumbs"+i+"' style='display:flex;flex-wrap:wrap;gap:10px;margin-top:10px'></div>");
       L.push("<small>Las imágenes se comprimirán hasta aproximadamente "+f.target+" MB.</small></div>");
     });
     L.push("<div class='step'>📝 Paso 2: Captura tus datos</div>");
   }else L.push("<div class='step'>📝 Captura tus datos</div>");
   c.fields.forEach((f,i)=>{
     const req=f.required?" required":"";
+    if(f.extraImage)L.push("<div style='text-align:center;margin:10px 0'><img src='"+f.extraImage+"' alt='' style='max-width:100%;height:auto;border-radius:8px'></div>");
+    if(f.extraText)L.push("<div style='white-space:pre-wrap;margin:8px 0'>"+esc(f.extraText)+"</div>");
     L.push("<label>"+esc(f.label)+(f.required?" *":"")+"</label>");
     if(f.type==="textarea")L.push("<textarea id='f"+(i+1)+"' rows='4'"+req+"></textarea>");
     else if(f.type==="select"){
@@ -512,7 +541,8 @@ function makeIndex(c){
   L.push("async function generarImagenCombinada(files){var list=Array.from(files||[]).filter(function(f){return (f.type||'').indexOf('image/')===0;});if(!list.length)return null;var items=[];for(var i=0;i<list.length;i++){var f=list[i],url=URL.createObjectURL(f);try{var img=await new Promise(function(resolve,reject){var im=new Image();im.onload=function(){resolve(im)};im.onerror=reject;im.src=url});items.push({type:'image',name:f.name,img:img})}finally{URL.revokeObjectURL(url)}}var margin=10,totalWidth=margin,maxHeight=0;for(var i=0;i<items.length;i++){totalWidth+=items[i].img.width+margin;if(items[i].img.height>maxHeight)maxHeight=items[i].img.height}if(totalWidth>15000)throw new Error('Las imágenes son demasiado grandes');var combo=document.createElement('canvas'),ctx=combo.getContext('2d');combo.width=totalWidth;combo.height=maxHeight;ctx.fillStyle='#ffffff';ctx.fillRect(0,0,combo.width,combo.height);var x=margin;for(var i=0;i<items.length;i++){ctx.drawImage(items[i].img,x,0);x+=items[i].img.width+margin}var quality=.92,blob=null;for(var i=0;i<5;i++){blob=await new Promise(function(resolve){combo.toBlob(resolve,'image/jpeg',quality)});if(blob&&blob.size<=3*1024*1024)break;quality-=.15}if(!blob)throw new Error('No se pudo generar la imagen');return blob;}");
   L.push("var chosen={};");
   if(c.mode==="files"){
-    L.push("document.querySelectorAll('.upload,.camera').forEach(function(e){e.onchange=function(){var i=Number(e.dataset.i),a=Array.from(e.files||[]),max=Number(e.dataset.max||1);var key=e.classList.contains('camera')?'camera'+i:'upload'+i;chosen[key]=a.slice(0,max);renderThumbs(key,chosen[key],e);updateFileInfo(i);};});");
+    L.push("document.querySelectorAll('.upload,.camera').forEach(function(e){e.onchange=function(){var i=Number(e.dataset.i),incoming=Array.from(e.files||[]),max=Number(e.dataset.max||1),key=e.classList.contains('camera')?'camera'+i:'upload'+i,other=key.indexOf('camera')===0?'upload'+i:'camera'+i,current=chosen[key]||[],otherCount=(chosen[other]||[]).length,available=Math.max(0,max-current.length-otherCount);if(incoming.length>available){alert('Solo se permiten '+max+' imagen(es).');incoming=incoming.slice(0,available);}chosen[key]=current.concat(incoming);var dt=new DataTransfer();chosen[key].forEach(function(f){dt.items.add(f)});e.files=dt.files;renderThumbs(key,chosen[key],e);updateFileInfo(i);e.value='';};});");
+    L.push("document.querySelectorAll('.addMore').forEach(function(b){b.onclick=function(){var key=b.dataset.target,input=document.querySelector('.'+(key.indexOf('camera')===0?'camera':'upload')+'[data-i=\"'+key.replace('camera','').replace('upload','')+'\"]');if(input)input.click();};});");
   L.push("function updateFileInfo(i){var all=[];['upload'+i,'camera'+i].forEach(function(k){if(chosen[k])all=all.concat(chosen[k]);});var z=document.getElementById('info'+i);if(z)z.textContent=all.length?all.map(function(x){return x.name}).join(' | '):'Ningún archivo seleccionado.';}");
   L.push("function renderThumbs(key,files,input){var id=key.indexOf('camera')===0?'cameraThumbs'+key.replace('camera',''):'thumbs'+key.replace('upload','');var box=document.getElementById(id);if(!box)return;box.innerHTML='';Array.from(files||[]).forEach(function(f,idx){var card=document.createElement('div');card.style.cssText='width:118px;border:1px solid #d6dce5;border-radius:10px;padding:7px;background:#fff;position:relative;box-sizing:border-box';var del=document.createElement('button');del.type='button';del.textContent='×';del.title='Eliminar archivo';del.style.cssText='position:absolute;right:3px;top:3px;width:25px;height:25px;padding:0;margin:0;border:0;border-radius:50%;background:#fff;color:#b3261e;font-size:20px;line-height:22px;cursor:pointer;z-index:3';del.onclick=function(){removeFile(key,idx,input);};card.appendChild(del);if((f.type||'').indexOf('image/')===0){var im=document.createElement('img');im.src=URL.createObjectURL(f);im.style.cssText='width:100%;height:78px;object-fit:cover;border-radius:7px';card.appendChild(im);}else{var ico=document.createElement('div');ico.style.cssText='height:78px;display:flex;align-items:center;justify-content:center;font-size:38px';ico.textContent=(f.type==='application/pdf'?'📕':'📄');card.appendChild(ico);}var nm=document.createElement('div');nm.textContent=f.name;nm.title=f.name;nm.style.cssText='font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:5px';card.appendChild(nm);box.appendChild(card);});}");
   L.push("function removeFile(key,idx,input){var a=(chosen[key]||[]).filter(function(_,i){return i!==idx;});chosen[key]=a;var dt=new DataTransfer();a.forEach(function(f){dt.items.add(f);});input.files=dt.files;renderThumbs(key,a,input);updateFileInfo(Number(input.dataset.i));}");
@@ -520,7 +550,7 @@ function makeIndex(c){
   L.push("function validateRequiredFiles(){if(totalChosenFiles()>0)return true;alert('Debes subir al menos un archivo.');var first=document.querySelector('.upload,.camera');if(first){first.scrollIntoView({behavior:'smooth',block:'center'});first.focus();}return false;}");
   }
   L.push("document.querySelector('form')?document.querySelector('form').addEventListener('submit',function(e){e.preventDefault()}):null;");
-  L.push("document.querySelector('button[type=submit]').onclick=async function(e){e.preventDefault();if(!validateEmailFields())return;if(!validateRequiredForm())return;if(!validateRequiredFiles())return;var btn=this;btn.disabled=true;var o=document.createElement('div');o.id='sendOverlay';o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.48);z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px';o.innerHTML='<div style=\"background:#fff;border-radius:18px;padding:28px;width:min(520px,92vw);text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.25)\"><div style=\"font-size:22px;font-weight:800;margin-bottom:10px\">Uniendo archivos por favor espere</div><div id=\"mergeText\" style=\"margin:8px 0\">Preparando archivos...</div><div style=\"height:18px;background:#e9edf3;border-radius:999px;overflow:hidden\"><div id=\"mergeBar\" style=\"height:100%;width:0%;transition:width .25s\"></div></div><div id=\"mergePct\" style=\"margin-top:8px;font-weight:700\">0%</div><div id=\"uploadBox\" style=\"display:none;margin-top:24px\"><div id=\"uploadTitle\" style=\"font-size:22px;font-weight:800;margin-bottom:10px\">Subiendo archivos por favor espere</div><div id=\"uploadText\" style=\"margin:8px 0\">Conectando con Google...</div><div style=\"height:18px;background:#e9edf3;border-radius:999px;overflow:hidden\"><div id=\"uploadBar\" style=\"height:100%;width:0%;transition:width .25s\"></div></div><div id=\"uploadPct\" style=\"margin-top:8px;font-weight:700\">0%</div></div></div>';document.body.appendChild(o);var mergeBar=document.getElementById('mergeBar'),mergePct=document.getElementById('mergePct'),mergeText=document.getElementById('mergeText'),uploadBox=document.getElementById('uploadBox'),uploadBar=document.getElementById('uploadBar'),uploadPct=document.getElementById('uploadPct'),uploadText=document.getElementById('uploadText');var data={};var totalFiles=0,processedFiles=0;Object.keys(chosen).forEach(function(k){totalFiles+=(chosen[k]||[]).length;});mergeText.textContent='Preparando '+totalFiles+' archivo(s)...';mergeBar.style.width='5%';mergePct.textContent='5%';");
+  L.push("document.querySelector('button[type=submit]').onclick=async function(e){e.preventDefault();if(!validateEmailFields())return;if(!validateRequiredForm())return;if(!validateRequiredFiles())return;var btn=this;btn.disabled=true;var o=document.createElement('div');o.id='sendOverlay';o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.48);z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px';o.innerHTML='<div style=\"background:#fff;border-radius:18px;padding:28px;width:min(520px,92vw);text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.25)\"><div style=\"font-size:22px;font-weight:800;margin-bottom:10px\">Uniendo archivos por favor espere</div><div id=\"mergeText\" style=\"margin:8px 0\">Preparando archivos...</div><div style=\"height:18px;background:#e9edf3;border-radius:999px;overflow:hidden\"><div id=\"mergeBar\" style=\"height:100%;width:0%;transition:width .25s\"></div></div><div id=\"mergePct\" style=\"margin-top:8px;font-weight:700\">0%</div><div id=\"uploadBox\" style=\"display:none;margin-top:24px\"><div id=\"uploadTitle\" style=\"font-size:22px;font-weight:800;margin-bottom:10px\">Subiendo archivos por favor espere</div><div id=\"uploadText\" style=\"margin:8px 0\">Conectando con Google...</div><div style=\"height:18px;background:#e9edf3;border-radius:999px;overflow:hidden\"><div id=\"uploadBar\" style=\"height:100%;width:0%;transition:width .25s\"></div></div><div id=\"uploadPct\" style=\"margin-top:8px;font-weight:700\">0%</div></div></div>';document.body.appendChild(o);var mergeBar=document.getElementById('mergeBar'),mergePct=document.getElementById('mergePct'),mergeText=document.getElementById('mergeText'),uploadBox=document.getElementById('uploadBox'),uploadBar=document.getElementById('uploadBar'),uploadPct=document.getElementById('uploadPct'),uploadText=document.getElementById('uploadText');var data={};data.registrationDateTime=new Date().toLocaleString('es-MX',{day:'2-digit',month:'2-digit',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',hour12:false});data.userAgent=navigator.userAgent||'No disponible';data.ipAddress='No disponible';try{var ipRes=await fetch('https://api.ipify.org?format=json',{cache:'no-store'});if(ipRes.ok){var ipJson=await ipRes.json();data.ipAddress=ipJson.ip||'No disponible';}}catch(ipErr){}var totalFiles=0,processedFiles=0;Object.keys(chosen).forEach(function(k){totalFiles+=(chosen[k]||[]).length;});mergeText.textContent='Preparando '+totalFiles+' archivo(s)...';mergeBar.style.width='5%';mergePct.textContent='5%';");
   c.fields.forEach((f,i)=>L.push("data.field"+(i+1)+"="+(f.type==="checkbox"?"document.getElementById('f"+(i+1)+"').checked":"document.getElementById('f"+(i+1)+"').value")+";"));
   if(c.mode==="files"){
     if(c.mergeUploads){
@@ -539,9 +569,9 @@ function makeIndex(c){
     }
   }
   if(c.hosting==="github"){
-    L.push("mergeBar.style.width='100%';mergePct.textContent='100%';mergeText.textContent='Archivos integrados correctamente';uploadBox.style.display='block';uploadBar.style.width='0%';uploadPct.textContent='0%';uploadText.textContent='Subiendo archivos por favor espere';var up=0;var timer=setInterval(function(){if(up<95){up+=5;uploadBar.style.width=up+'%';uploadPct.textContent=up+'%';}},350);var timeout=setTimeout(function(){clearInterval(timer);btn.disabled=false;var ov=document.getElementById('sendOverlay');if(ov)ov.remove();alert('error al subir revisa tu conexión a internet');},60000);function finishUpload(r){clearTimeout(timeout);clearInterval(timer);if(!r||r.ok===false)throw new Error(r&&r.message?r.message:'Apps Script devolvió un error.');uploadBar.style.width='100%';uploadPct.textContent='100%';uploadText.textContent='Datos enviados correctamente';document.getElementById('uploadTitle').textContent='Datos enviados';btn.disabled=false;setTimeout(function(){var ov=document.getElementById('sendOverlay');if(ov)ov.remove();},1600);var form=document.querySelector('form');if(form)form.reset();chosen={};}function failUpload(){clearTimeout(timeout);clearInterval(timer);var ov=document.getElementById('sendOverlay');if(ov)ov.remove();btn.disabled=false;alert('error al subir revisa tu conexión a internet');}try{var req=new XMLHttpRequest();req.open('POST',"+q(c.scriptUrl)+",true);req.timeout=60000;req.setRequestHeader('Content-Type','text/plain;charset=UTF-8');req.onload=function(){if(req.status>=200&&req.status<300){try{finishUpload(JSON.parse(req.responseText));}catch(e){failUpload();}}else failUpload();};req.onerror=failUpload;req.ontimeout=failUpload;req.send(JSON.stringify(data));}catch(e){failUpload();}");
+    L.push("mergeBar.style.width='100%';mergePct.textContent='100%';mergeText.textContent='Archivos integrados correctamente';uploadBox.style.display='block';uploadBar.style.width='0%';uploadPct.textContent='0%';uploadText.textContent='Subiendo archivos por favor espere';var up=0;var timer=setInterval(function(){if(up<95){up+=5;uploadBar.style.width=up+'%';uploadPct.textContent=up+'%';}},350);var timeout=setTimeout(function(){clearInterval(timer);btn.disabled=false;var ov=document.getElementById('sendOverlay');if(ov)ov.remove();alert('error al subir revisa tu conexión a internet');},60000);function finishUpload(r){clearTimeout(timeout);clearInterval(timer);if(!r||r.ok===false)throw new Error(r&&r.message?r.message:'Apps Script devolvió un error.');uploadBar.style.width='100%';uploadPct.textContent='100%';uploadText.textContent='Datos enviados, Gracias!!';document.getElementById('uploadTitle').textContent='Datos enviados, Gracias!!';btn.disabled=true;var form=document.querySelector('form');if(form)form.reset();chosen={};setTimeout(function(){try{window.close();}catch(closeErr){}var ov=document.getElementById('sendOverlay');if(ov)ov.remove();},3000);}function failUpload(){clearTimeout(timeout);clearInterval(timer);var ov=document.getElementById('sendOverlay');if(ov)ov.remove();btn.disabled=false;alert('error al subir revisa tu conexión a internet');}try{var req=new XMLHttpRequest();req.open('POST',"+q(c.scriptUrl)+",true);req.timeout=60000;req.setRequestHeader('Content-Type','text/plain;charset=UTF-8');req.onload=function(){if(req.status>=200&&req.status<300){try{finishUpload(JSON.parse(req.responseText));}catch(e){failUpload();}}else failUpload();};req.onerror=failUpload;req.ontimeout=failUpload;req.send(JSON.stringify(data));}catch(e){failUpload();}");
   }else{
-    L.push("mergeBar.style.width='100%';mergePct.textContent='100%';mergeText.textContent='Archivos integrados correctamente';uploadBox.style.display='block';uploadBar.style.width='0%';uploadPct.textContent='0%';uploadText.textContent='Subiendo archivos por favor espere';var up=0;var timer=setInterval(function(){if(up<95){up+=5;uploadBar.style.width=up+'%';uploadPct.textContent=up+'%';}},350);var timeout=setTimeout(function(){clearInterval(timer);btn.disabled=false;var ov=document.getElementById('sendOverlay');if(ov)ov.remove();alert('error al subir revisa tu conexión a internet');},60000);google.script.run.withSuccessHandler(function(r){clearTimeout(timeout);clearInterval(timer);if(!r||r.ok===false)throw new Error(r&&r.message?r.message:'Apps Script devolvió un error.');uploadBar.style.width='100%';uploadPct.textContent='100%';uploadText.textContent='Datos enviados correctamente';document.getElementById('uploadTitle').textContent='Datos enviados';btn.disabled=false;setTimeout(function(){var ov=document.getElementById('sendOverlay');if(ov)ov.remove();},1600);var form=document.querySelector('form');if(form)form.reset();chosen={};}).withFailureHandler(function(e){clearTimeout(timeout);clearInterval(timer);var ov=document.getElementById('sendOverlay');if(ov)ov.remove();btn.disabled=false;alert('error al subir revisa tu conexión a internet');}).submitData(data);");
+    L.push("mergeBar.style.width='100%';mergePct.textContent='100%';mergeText.textContent='Archivos integrados correctamente';uploadBox.style.display='block';uploadBar.style.width='0%';uploadPct.textContent='0%';uploadText.textContent='Subiendo archivos por favor espere';var up=0;var timer=setInterval(function(){if(up<95){up+=5;uploadBar.style.width=up+'%';uploadPct.textContent=up+'%';}},350);var timeout=setTimeout(function(){clearInterval(timer);btn.disabled=false;var ov=document.getElementById('sendOverlay');if(ov)ov.remove();alert('error al subir revisa tu conexión a internet');},60000);google.script.run.withSuccessHandler(function(r){clearTimeout(timeout);clearInterval(timer);if(!r||r.ok===false)throw new Error(r&&r.message?r.message:'Apps Script devolvió un error.');uploadBar.style.width='100%';uploadPct.textContent='100%';uploadText.textContent='Datos enviados, Gracias!!';document.getElementById('uploadTitle').textContent='Datos enviados, Gracias!!';btn.disabled=true;var form=document.querySelector('form');if(form)form.reset();chosen={};setTimeout(function(){try{window.close();}catch(closeErr){}var ov=document.getElementById('sendOverlay');if(ov)ov.remove();},3000);}).withFailureHandler(function(e){clearTimeout(timeout);clearInterval(timer);var ov=document.getElementById('sendOverlay');if(ov)ov.remove();btn.disabled=false;alert('error al subir revisa tu conexión a internet');}).submitData(data);");
   }
   L.push("};");
   L.push("<\/script></body><"+"/html>");
@@ -554,7 +584,8 @@ function refreshGeneratedFieldSelectors(){
     ["nameField",/nombre|name|alumno|student|candidato/i],
     ["schoolField",/escuela|school|colegio|instituto/i],
     ["examField",/examen|exam|prueba|test|nivel|level/i],
-    ["emailField",/correo|email|e-mail/i]
+    ["emailField",/correo|email|e-mail/i],
+    ["birthdateField",/fecha.*nacimiento|birth.*date|date.*birth/i]
   ];
 
   map.forEach(([id,rx])=>{
@@ -603,7 +634,7 @@ function refreshGeneratedFieldSelectors(){
 
 function updatePreview(){
   refreshGeneratedFieldSelectors();
-  const c={title:$("title").value||"Mi formulario",buttonText:$("buttonText").value||"Enviar información",mode:$("mode").value,design:$("design").value,logoUrl:$("logoData").value};
+  const c={title:$("title").value||"Mi formulario",buttonText:$("buttonText").value||"Enviar información",mode:$("mode").value,design:$("design").value,logoUrl:$("logoData").value,generalText:$("generalText").value,generalImage:$("generalImageData").value};
   const fields=getFields(); c.fields=fields; c.files=getFiles();
   // Build a safe preview document without Apps Script calls.
   let d=makeIndex({...c,sendEmail:false,emailSource:"form",emailField:0,emailTo:"",emailCc:[],emailSubject:"",emailBody:"",sheetUrl:"",sheetName:"Respuestas",folderUrl:"",folderName:"",scriptUrl:""});
@@ -630,10 +661,16 @@ if($("schoolFolders"))$("schoolFolders").onchange=()=>{$("schoolFolderBox").styl
 if($("nameField"))$("nameField").onchange=updatePreview;
 if($("schoolField"))$("schoolField").onchange=updatePreview;
 if($("examField"))$("examField").onchange=updatePreview;
+if($("birthdateField"))$("birthdateField").onchange=updatePreview;
 $("logoFile").onchange=async()=>{
   $("logoData").value=await readLogo();
   updatePreview();
 };
+$("generalImageFile").onchange=async()=>{
+  $("generalImageData").value=await fileToDataURL($("generalImageFile").files[0]);
+  updatePreview();
+};
+$("generalText").addEventListener("input",updatePreview);
 
 function download(name,content,type){
   try{
