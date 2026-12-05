@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Buscador de palabras idénticas</title>
+<style>
+  :root { font-family: Arial, sans-serif; color: #1f2937; background: #f3f5f8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; }
+  .app { max-width: 1000px; margin: 0 auto; background: white; padding: 24px; border-radius: 14px; box-shadow: 0 5px 24px #15223812; }
+  h1 { margin: 0 0 8px; font-size: 25px; }
+  .intro { color: #5b6472; margin: 0 0 20px; line-height: 1.5; }
+  label { display: block; font-weight: 700; margin: 14px 0 8px; }
+  textarea { width: 100%; min-height: 260px; resize: vertical; padding: 13px; border: 1px solid #cbd2dc; border-radius: 9px; font: 14px/1.55 Consolas, monospace; }
+  button { border: 0; border-radius: 8px; padding: 11px 17px; font-weight: 700; cursor: pointer; margin: 12px 8px 0 0; }
+  .primary { background: #2459c4; color: white; }
+  .secondary { background: #e8edf5; color: #253248; }
+  button:hover { filter: brightness(.96); }
+  .stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 17px 0; }
+  .stat { background: #f0f4fa; border-radius: 8px; padding: 10px 13px; font-size: 14px; }
+  .stat strong { font-size: 18px; display: block; margin-bottom: 2px; }
+  .result { border: 1px solid #d8dee8; border-radius: 9px; padding: 13px; min-height: 100px; background: #fff; }
+  .line { white-space: pre-wrap; overflow-wrap: anywhere; padding: 3px 7px; border-bottom: 1px solid #f0f1f4; min-height: 25px; }
+  .line:last-child { border-bottom: 0; }
+  .ln { display: inline-block; width: 34px; color: #929baa; user-select: none; }
+  mark { background: #ffe36e; color: #332600; border-radius: 3px; padding: 1px 2px; font-weight: 700; }
+  .legend { color: #586273; font-size: 13px; margin-top: 9px; }
+  .duplicates { margin-top: 18px; }
+  .duplicates ul { columns: 2; padding-left: 22px; }
+  .option { display:flex; align-items:flex-start; gap:9px; margin:18px 0 8px; padding:12px; background:#f0f4fa; border-radius:9px; font-weight:normal; }
+  .option input { margin-top:3px; transform:scale(1.15); }
+  .groups { margin-top:18px; padding-top:16px; border-top:1px solid #d8dee8; }
+  .group-card { border:1px solid #d8dee8; border-radius:9px; padding:12px; margin:10px 0; }
+  .group-card h3 { margin:0 0 8px; font-size:15px; }
+  .group-card ol { margin:6px 0 0; padding-left:24px; }
+  .group-card li { margin:5px 0; overflow-wrap:anywhere; }
+  .match-tag { display:inline-block; background:#e8eefb; color:#244b91; border-radius:5px; padding:3px 7px; margin:2px 0 7px; font-weight:700; }
+  .add-row { display:inline-flex; align-items:center; justify-content:center; width:25px; height:25px; padding:0; margin:0 7px 0 0; border-radius:50%; background:#16834a; color:white; font-size:19px; line-height:1; vertical-align:middle; }
+  .add-row.selected { background:#d62828; cursor:default; }
+  .add-row.selected:hover { filter:none; }
+  .picked-list { list-style:none; padding:0; margin:8px 0 0; }
+  .picked-list li { display:flex; align-items:flex-start; gap:8px; border-bottom:1px solid #edf0f4; padding:8px 2px; }
+  .picked-list li span { flex:1; }
+  .remove-row { background:#fce9e7; color:#9c2f25; padding:5px 9px; margin:0; }
+  .list-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .list-actions button { margin:0; }
+  .empty-list { color:#6b7280; }
+  .warning { color: #a33b20; font-weight: 700; min-height: 20px; }
+  @media (max-width: 600px) { body { padding: 10px; } .app { padding: 16px; } .duplicates ul { columns: 1; } }
+</style>
+</head>
+<body>
+<main class="app">
+  <h1>Buscador de palabras idénticas</h1>
+  <p class="intro">Pega una columna de hasta 300 filas. El sistema detectará las palabras que aparecen más de una vez y resaltará <mark>todas sus apariciones</mark>, incluso si están en filas distintas.</p>
+
+  <label for="source">Pega aquí tu columna (una fila por línea)</label>
+  <textarea id="source" placeholder="Ejemplo:
+manzana
+pera
+Manzana
+uva
+pera"></textarea>
+  <div class="warning" id="warning" role="alert"></div>
+  <label class="option">
+    <input type="checkbox" id="compareCells" checked>
+    <span><strong>Buscar también celdas iguales por todas sus palabras, sin importar el orden.</strong><br>
+    <small>Ejemplo: “casa grande blanca” y “blanca casa grande” se mostrarán juntas en un apartado independiente.</small></span>
+  </label>
+  <button class="primary" id="analyze">Buscar coincidencias</button>
+  <button class="secondary" id="clear">Limpiar</button>
+
+  <section aria-live="polite">
+    <div class="stats">
+      <div class="stat"><strong id="rows">0</strong>Filas</div>
+      <div class="stat"><strong id="unique">0</strong>Palabras repetidas distintas</div>
+      <div class="stat"><strong id="occurrences">0</strong>Apariciones resaltadas</div>
+    </div>
+    <label>Resultado</label>
+    <div class="result" id="result"><span style="color:#929baa">Aquí aparecerá el resultado.</span></div>
+    <p class="legend">Criterio: no distingue entre mayúsculas y minúsculas (por ejemplo, “Casa” y “casa” cuentan como la misma palabra). Se ignoran los signos de puntuación al comparar, pero se conservan en el resultado.</p>
+    <div class="duplicates" id="duplicates"></div>
+    <div class="groups" id="cellGroups" aria-live="polite">
+      <h2>1. Celdas con todas las palabras iguales</h2>
+      <p>Aquí aparecerán los grupos de celdas que contienen exactamente las mismas palabras, aunque estén en distinto orden.</p>
+    </div>
+    <div class="groups" id="twoWordGroups" aria-live="polite">
+      <h2>2. Celdas que coinciden en dos palabras</h2>
+      <p>Aquí aparecerán pares de celdas que comparten exactamente dos palabras, sin importar el orden.</p>
+    </div>
+    <div class="groups" id="oneWordGroups" aria-live="polite">
+      <h2>3. Celdas que coinciden en una palabra</h2>
+      <p>Aquí aparecerán grupos de celdas que comparten una palabra, sin importar su posición.</p>
+    </div>
+    <div class="groups" id="selectedSection" aria-live="polite">
+      <h2>Mi nueva lista</h2>
+      <p class="empty-list" id="emptySelected">Pulsa el signo + de cualquier resultado de las secciones 1, 2 o 3 para agregar esa celda aquí.</p>
+      <ul class="picked-list" id="selectedList"></ul>
+      <div class="list-actions">
+        <button class="primary" id="downloadExcel" type="button">Descargar para Excel</button>
+        <button class="secondary" id="copyExcel" type="button">Copiar para pegar en Excel</button>
+        <button class="secondary" id="clearSelected" type="button">Vaciar mi lista</button>
+      </div>
+      <p class="legend">Puedes agregar celdas desde cualquiera de las tres secciones. La lista reúne todas las selecciones para copiar o descargar juntas.</p>
+      <div class="warning" id="listMessage" role="status"></div>
+    </div>
+  </section>
+</main>
+<script>
+(() => {
+  const source = document.getElementById('source');
+  const result = document.getElementById('result');
+  const warning = document.getElementById('warning');
+  const wordPattern = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu;
+  const candidates = new Map();
+  const selected = new Map();
+
+  function addButton(item, section) {
+    const key = section + '-' + item.row;
+    candidates.set(key, { row: item.row, text: item.text, section });
+    const isSelected = selected.has(item.row);
+    return `<button type="button" class="add-row${isSelected ? ' selected' : ''}" data-pick="${key}" title="${isSelected ? 'Esta fila ya está seleccionada' : 'Agregar esta celda a Mi nueva lista'}" aria-label="${isSelected ? 'Fila ' + item.row + ' ya seleccionada' : 'Agregar fila ' + item.row}">+</button>`;
+  }
+
+  function renderSelected() {
+    const list = document.getElementById('selectedList');
+    const empty = document.getElementById('emptySelected');
+    const entries = [...selected.values()];
+    empty.style.display = entries.length ? 'none' : 'block';
+    list.innerHTML = entries.map((item, index) =>
+      `<li><span><strong>${index + 1}. Fila ${item.row}</strong> (${escapeHtml(item.section)}): ${escapeHtml(item.text)}</span><button type="button" class="remove-row" data-remove="${item.row}" title="Quitar">Quitar</button></li>`
+    ).join('');
+    // Actualiza el color de todos los botones de esa fila en las tres secciones.
+    document.querySelectorAll('.add-row').forEach(button => {
+      const item = candidates.get(button.dataset.pick);
+      const isSelected = item && selected.has(item.row);
+      button.classList.toggle('selected', !!isSelected);
+      button.title = isSelected ? 'Esta fila ya está seleccionada' : 'Agregar esta celda a Mi nueva lista';
+      button.setAttribute('aria-label', isSelected ? `Fila ${item.row} ya seleccionada` : `Agregar fila ${item.row}`);
+    });
+  }
+
+  function selectedAsTSV() {
+    const rows = [
+      ['Numero', 'Fila', 'Condicion', 'Palabras'],
+      ...[...selected.values()].map((item, index) =>
+        [index + 1, item.row, item.section, item.text]
+      )
+    ];
+    // TSV real: tabuladores entre columnas y saltos de línea entre registros.
+    return '\uFEFF' + rows.map(row =>
+      row.map(value => String(value).replace(/\t/g, ' ').replace(/\r?\n/g, ' ')).join('\t')
+    ).join('\r\n');
+  }
+
+  function downloadSelected() {
+    if (!selected.size) {
+      document.getElementById('listMessage').textContent = 'Primero agrega celdas con el signo +.';
+      return;
+    }
+    const content = selectedAsTSV();
+    const blob = new Blob([content], { type: 'text/tab-separated-values;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'mi_nueva_lista.tsv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    document.getElementById('listMessage').textContent = 'Archivo TSV descargado. Ábrelo con Excel: cada dato aparecerá en una columna.';
+  }
+
+  function escapeHtml(value) {
+    return value.replace(/[&<>"']/g, ch => ({
+      '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+    })[ch]);
+  }
+
+  function analyze() {
+    const lines = source.value.replace(/\r/g, '').split('\n');
+    const nonEmptyRows = lines.filter(line => line.trim() !== '').length;
+    warning.textContent = '';
+    if (nonEmptyRows > 300) {
+      warning.textContent = `Has pegado ${nonEmptyRows} filas con contenido. El máximo permitido es 300.`;
+      result.textContent = 'Reduce la columna a 300 filas o menos para analizarla.';
+      return;
+    }
+
+    const counts = new Map();
+    for (const line of lines) {
+      for (const match of line.matchAll(wordPattern)) {
+        const word = match[0];
+        const key = word.toLocaleLowerCase('es');
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+    }
+    const repeated = new Set([...counts].filter(([, count]) => count > 1).map(([word]) => word));
+    let highlighted = 0;
+
+    // Agrupa filas cuyo contenido tiene exactamente las mismas palabras.
+    // Se ordenan las palabras para ignorar el orden original; se conserva
+    // la cantidad de repeticiones de cada palabra dentro de la celda.
+    const cellGroupsMap = new Map();
+    if (document.getElementById('compareCells').checked) {
+      lines.forEach((line, index) => {
+        const words = [...line.matchAll(wordPattern)].map(m => m[0].toLocaleLowerCase('es'));
+        if (!words.length) return;
+        const key = JSON.stringify(words.sort((a, b) => a.localeCompare(b, 'es')));
+        if (!cellGroupsMap.has(key)) cellGroupsMap.set(key, []);
+        cellGroupsMap.get(key).push({ row: index + 1, text: line });
+      });
+    }
+    const identicalCellGroups = [...cellGroupsMap.values()].filter(group => group.length > 1);
+
+    // Comparación adicional entre celdas:
+    // - Dos palabras: pares de filas que comparten exactamente dos palabras distintas.
+    // - Una palabra: grupos de filas que comparten esa palabra.
+    const rowsWithWords = lines.map((line, index) => ({
+      row: index + 1,
+      text: line,
+      words: [...line.matchAll(wordPattern)].map(m => m[0].toLocaleLowerCase('es'))
+    })).filter(item => item.words.length);
+
+    const pairMatches = new Map();
+    const singleMatches = new Map();
+
+    if (document.getElementById('compareCells').checked) {
+      for (let i = 0; i < rowsWithWords.length; i++) {
+        for (let j = i + 1; j < rowsWithWords.length; j++) {
+          const a = rowsWithWords[i];
+          const b = rowsWithWords[j];
+          const setA = new Set(a.words);
+          const setB = new Set(b.words);
+          const common = [...setA].filter(word => setB.has(word)).sort((x, y) => x.localeCompare(y, 'es'));
+
+          if (common.length === 2) {
+            const key = common.join(' + ');
+            if (!pairMatches.has(key)) pairMatches.set(key, []);
+            pairMatches.get(key).push([a, b]);
+          }
+
+          for (const word of common) {
+            if (!singleMatches.has(word)) singleMatches.set(word, new Map());
+            const group = singleMatches.get(word);
+            group.set(a.row, a);
+            group.set(b.row, b);
+          }
+        }
+      }
+    }
+    const pairGroups = [...pairMatches.entries()];
+    const singleGroups = [...singleMatches.entries()].filter(([, group]) => group.size > 1);
+
+    result.innerHTML = lines.map((line, index) => {
+      let output = '';
+      let last = 0;
+      for (const match of line.matchAll(wordPattern)) {
+        const word = match[0];
+        const start = match.index;
+        output += escapeHtml(line.slice(last, start));
+        const key = word.toLocaleLowerCase('es');
+        if (repeated.has(key)) {
+          output += `<mark title="Palabra repetida: ${escapeHtml(key)}">${escapeHtml(word)}</mark>`;
+          highlighted++;
+        } else {
+          output += escapeHtml(word);
+        }
+        last = start + word.length;
+      }
+      output += escapeHtml(line.slice(last));
+      return `<div class="line"><span class="ln">${index + 1}.</span>${output || '&nbsp;'}</div>`;
+    }).join('');
+
+    document.getElementById('rows').textContent = lines.length;
+    document.getElementById('unique').textContent = repeated.size;
+    document.getElementById('occurrences').textContent = highlighted;
+
+    const duplicates = document.getElementById('duplicates');
+    if (repeated.size) {
+      const sorted = [...repeated].sort((a,b) => a.localeCompare(b, 'es'));
+      duplicates.innerHTML = '<strong>Palabras encontradas:</strong><ul>' +
+        sorted.map(word => `<li>${escapeHtml(word)} — ${counts.get(word)} veces</li>`).join('') +
+        '</ul>';
+    } else {
+      duplicates.innerHTML = '<p>No se encontraron palabras repetidas.</p>';
+    }
+
+    const cellGroups = document.getElementById('cellGroups');
+    if (!document.getElementById('compareCells').checked) {
+      cellGroups.innerHTML = '<h2>Celdas con el mismo conjunto de palabras</h2><p>Esta opción está desactivada.</p>';
+    } else if (identicalCellGroups.length) {
+      cellGroups.innerHTML = '<h2>Celdas con el mismo conjunto de palabras</h2>' +
+        '<p>Se encontraron ' + identicalCellGroups.length + ' grupos. El orden de las palabras no afecta la comparación.</p>' +
+        identicalCellGroups.map((group, i) =>
+          '<div class="group-card"><h3>Grupo ' + (i + 1) + ' — ' + group.length + ' celdas coincidentes</h3><ol>' +
+          group.map(item => '<li>' + addButton(item, 'Todas las palabras') + '<strong>Fila ' + item.row + ':</strong> ' + escapeHtml(item.text) + '</li>').join('') +
+          '</ol></div>'
+        ).join('');
+    } else {
+      cellGroups.innerHTML = '<h2>1. Celdas con todas las palabras iguales</h2><p>No se encontraron celdas con todas las palabras iguales.</p>';
+    }
+
+    const twoWordSection = document.getElementById('twoWordGroups');
+    if (!document.getElementById('compareCells').checked) {
+      twoWordSection.innerHTML = '<h2>2. Celdas que coinciden en dos palabras</h2><p>Esta opción está desactivada.</p>';
+    } else if (pairGroups.length) {
+      twoWordSection.innerHTML = '<h2>2. Celdas que coinciden en dos palabras</h2>' +
+        '<p>Se muestran pares de filas que comparten exactamente dos palabras distintas.</p>' +
+        pairGroups.map(([words, pairs]) =>
+          '<div class="group-card"><div class="match-tag">' + escapeHtml(words) + '</div>' +
+          pairs.map(([a, b]) =>
+            '<ol><li>' + addButton(a, 'Dos palabras') + '<strong>Fila ' + a.row + ':</strong> ' + escapeHtml(a.text) +
+            '</li><li>' + addButton(b, 'Dos palabras') + '<strong>Fila ' + b.row + ':</strong> ' + escapeHtml(b.text) + '</li></ol>'
+          ).join('') + '</div>'
+        ).join('');
+    } else {
+      twoWordSection.innerHTML = '<h2>2. Celdas que coinciden en dos palabras</h2><p>No se encontraron pares de celdas que compartan exactamente dos palabras.</p>';
+    }
+
+    const oneWordSection = document.getElementById('oneWordGroups');
+    if (!document.getElementById('compareCells').checked) {
+      oneWordSection.innerHTML = '<h2>3. Celdas que coinciden en una palabra</h2><p>Esta opción está desactivada.</p>';
+    } else if (singleGroups.length) {
+      oneWordSection.innerHTML = '<h2>3. Celdas que coinciden en una palabra</h2>' +
+        '<p>Se agrupan las filas que contienen cada palabra compartida.</p>' +
+        singleGroups.map(([word, group]) =>
+          '<div class="group-card"><div class="match-tag">' + escapeHtml(word) + '</div><ol>' +
+          [...group.values()].sort((a, b) => a.row - b.row).map(item =>
+            '<li>' + addButton(item, 'Una palabra') + '<strong>Fila ' + item.row + ':</strong> ' + escapeHtml(item.text) + '</li>'
+          ).join('') + '</ol></div>'
+        ).join('');
+    } else {
+      oneWordSection.innerHTML = '<h2>3. Celdas que coinciden en una palabra</h2><p>No se encontraron coincidencias de una palabra entre celdas.</p>';
+    }
+  }
+
+  document.getElementById('cellGroups').addEventListener('click', handleAdd);
+  document.getElementById('twoWordGroups').addEventListener('click', handleAdd);
+  document.getElementById('oneWordGroups').addEventListener('click', handleAdd);
+
+  function handleAdd(event) {
+    const button = event.target.closest('[data-pick]');
+    if (!button) return;
+    const item = candidates.get(button.dataset.pick);
+    if (!item) return;
+    // Una fila se agrega una sola vez aunque aparezca en más de una sección.
+    selected.set(item.row, item);
+    renderSelected();
+    document.getElementById('listMessage').textContent = `Fila ${item.row} agregada a Mi nueva lista.`;
+  }
+
+  document.getElementById('selectedList').addEventListener('click', event => {
+    const button = event.target.closest('[data-remove]');
+    if (!button) return;
+    selected.delete(Number(button.dataset.remove));
+    renderSelected();
+    document.getElementById('listMessage').textContent = 'Elemento eliminado de la lista.';
+  });
+
+  document.getElementById('downloadExcel').addEventListener('click', downloadSelected);
+  document.getElementById('copyExcel').addEventListener('click', async () => {
+    if (!selected.size) {
+      document.getElementById('listMessage').textContent = 'Primero agrega celdas con el signo +.';
+      return;
+    }
+    const content = selectedAsTSV();
+    try {
+      await navigator.clipboard.writeText(content);
+      document.getElementById('listMessage').textContent = 'Lista copiada como tabla. En Excel selecciona A1 y pega con Ctrl+V.';
+    } catch (error) {
+      const helper = document.createElement('textarea');
+      helper.value = content;
+      helper.style.position = 'fixed';
+      helper.style.opacity = '0';
+      document.body.appendChild(helper);
+      helper.select();
+      const copied = document.execCommand('copy');
+      helper.remove();
+      document.getElementById('listMessage').textContent = copied
+        ? 'Lista copiada como tabla. En Excel selecciona A1 y pega con Ctrl+V.'
+        : 'No se pudo copiar automáticamente. Usa Descargar para Excel.';
+    }
+  });
+  document.getElementById('clearSelected').addEventListener('click', () => {
+    selected.clear();
+    renderSelected();
+    document.getElementById('listMessage').textContent = 'Mi nueva lista está vacía.';
+  });
+
+  document.getElementById('analyze').addEventListener('click', analyze);
+  document.getElementById('clear').addEventListener('click', () => {
+    source.value = '';
+    result.innerHTML = '<span style="color:#929baa">Aquí aparecerá el resultado.</span>';
+    warning.textContent = '';
+    document.getElementById('rows').textContent = '0';
+    document.getElementById('unique').textContent = '0';
+    document.getElementById('occurrences').textContent = '0';
+    document.getElementById('duplicates').innerHTML = '';
+    document.getElementById('cellGroups').innerHTML = '<h2>1. Celdas con todas las palabras iguales</h2><p>Aquí aparecerán las coincidencias.</p>';
+    document.getElementById('twoWordGroups').innerHTML = '<h2>2. Celdas que coinciden en dos palabras</h2><p>Aquí aparecerán las coincidencias.</p>';
+    document.getElementById('oneWordGroups').innerHTML = '<h2>3. Celdas que coinciden en una palabra</h2><p>Aquí aparecerán las coincidencias.</p>';
+    candidates.clear();
+    selected.clear();
+    renderSelected();
+    document.getElementById('listMessage').textContent = '';
+    source.focus();
+  });
+})();
+</script>
+</body>
+</html>
